@@ -12,9 +12,10 @@ from abc import ABC, abstractmethod
 import pmdarima as pm
 from statsmodels.tsa.statespace.sarimax import SARIMAX
 from joblib import Parallel, delayed
+from sklearn.metrics import r2_score, mean_squared_error
 
 import tkinter as tk
-from tkinter import filedialog, scrolledtext, font, messagebox
+from tkinter import ttk, filedialog, scrolledtext, font, messagebox
 
 # --- CONFIGURATION & INTERNATIONALIZATION (i18n) ---
 
@@ -31,6 +32,8 @@ LANGUAGES = {
         'output_folder_label': "Output Folder:",
         'browse_button': "Browse...",
         'analysis_params_label': "2. Analysis Parameters",
+        'ncm_select_method': "NCM Selection Method:",
+        'ncm_manual_list': "Manual List",
         'ncm_export_label': "Export NCMs (comma-separated):",
         'ncm_import_label': "Import NCMs (comma-separated):",
         'forecast_horizon_label': "Forecast Horizon (months):",
@@ -38,26 +41,32 @@ LANGUAGES = {
         'pareto_radio': "Pareto Analysis",
         'all_countries_radio': "All Countries",
         'pareto_percent_label': "Pareto Percentage (%):",
-        'pareto_desc': "The Pareto Principle (80/20 rule) focuses the analysis on the 'vital few'—the countries making up the largest portion of trade value.",
+        'pareto_desc': "The Pareto Principle (80/20 rule) focuses the analysis on the 'vital few'—the items that represent the largest portion of the total value.",
         'execution_label': "3. Execution and Log",
         'start_button': "Start Analysis",
         'processing_button': "Processing...",
         'status_awaiting': "Awaiting start...",
         'error_title': "Error",
         'error_all_folders': "Please select all folders in Step 1.",
-        'error_no_ncms': "The Export and Import NCM fields cannot be empty.",
+        'error_no_ncms': "When using 'Manual List', the NCM fields cannot be empty.",
         'warning_title': "Performance Warning",
         'warning_all_countries': "Analyzing 'All Countries' can be extremely time-consuming and memory-intensive.\n\nDo you want to continue?",
+        'results_window_title': "Model Validation Results",
+        'results_export_button': "Export to CSV",
+        'col_flow': "Flow", 'col_group': "Group", 'col_key': "Key", 'col_var': "Variable", 'col_r2': "R²",
+        'col_rmse': "RMSE",
         'step1_status': "--- STEP 1: Consolidating data files...",
         'step1_log': "WHAT: Reading all CSV files to create a unified dataset.\nWHY: We need the entire data history in one place for a complete analysis.",
         'consolidating_exports': "Consolidating EXPORT files...",
         'consolidating_imports': "Consolidating IMPORT files...",
         'reading_file': "Reading file",
-        'step1_5_status': "--- STEP 1.5: Selecting Countries ({mode})...",
-        'step1_5_log_pareto': "WHAT: Applying the Pareto Principle to find the countries that account for {percent}% of the total trade value.\nWHY: To focus the analysis on the most relevant partners, optimizing processing time.",
+        'step1_5_status': "--- STEP 1.5: Selecting NCMs and Countries...",
+        'step1_5_log_pareto': "WHAT: Applying the Pareto Principle to find the items that account for {percent}% of the total trade value.\nWHY: To focus the analysis on the most relevant items, optimizing processing time.",
+        'step1_5_log_manual': "WHAT: Using the user-provided list of NCMs.",
         'step1_5_log_all': "WHAT: Selecting all unique countries present in the filtered data.\nWHY: For an exhaustive analysis, covering all trade relationships without exclusions.",
-        'export_pareto_selected': "Export (Pareto {percent}%): {count} countries selected.",
-        'import_pareto_selected': "Import (Pareto {percent}%): {count} countries selected.",
+        'ncm_pareto_selected': "{flow} NCMs (Pareto {percent}%): {count} NCMs selected.",
+        'export_pareto_selected': "Export Countries (Pareto {percent}%): {count} countries selected.",
+        'import_pareto_selected': "Import Countries (Pareto {percent}%): {count} countries selected.",
         'export_all_selected': "Export: {count} countries selected.",
         'import_all_selected': "Import: {count} countries selected.",
         'step2_3_status': "--- STEP 2 & 3: Filtering data and preparing time series...",
@@ -65,8 +74,8 @@ LANGUAGES = {
         'converting_ts': "Converting to time series: {name} ({count} items)...",
         'processed_items': "Processed {processed}/{total}...",
         'ts_completed': "Completed. {count} valid series created.",
-        'step4_status': "--- STEP 4: Fitting SARIMA models...",
-        'step4_log': "WHAT: Finding the best parameters and fitting a SARIMA model for each time series.\nWHY: To create the mathematical 'intelligence' that will capture trends and seasonality for forecasting.",
+        'step4_status': "--- STEP 4: Fitting and Validating SARIMA models...",
+        'step4_log': "WHAT: Fitting a SARIMA model for each time series and calculating its R² and RMSE scores.\nWHY: To create the forecast model and evaluate its in-sample accuracy.",
         'fitting_models': "Fitting models for: {name} ({count} series)",
         'step5_status': "--- STEP 5: Calculating forecasts...",
         'step5_log': "WHAT: Using the fitted models to predict future values.\nWHY: To generate future forecasts, the main output of the analysis for strategic planning.",
@@ -81,8 +90,8 @@ LANGUAGES = {
         'critical_error_status': "--- CRITICAL ERROR DURING EXECUTION ---",
         'unexpected_error': "An unexpected error occurred:"
     },
-    'pt': {
-        'window_title': "Analisador de Dados de Comércio Exterior (Refatorado)",
+    'pt': {  # TRADUÇÃO PARA PORTUGUÊS
+        'window_title': "Analisador de Dados de Comércio Exterior",
         'language_label': "Idioma:",
         'data_source_label': "Baixar dados do Comex Stat",
         'folder_config_label': "1. Configuração de Pastas",
@@ -91,6 +100,8 @@ LANGUAGES = {
         'output_folder_label': "Pasta de Saída:",
         'browse_button': "Procurar...",
         'analysis_params_label': "2. Parâmetros da Análise",
+        'ncm_select_method': "Método de Seleção de NCM:",
+        'ncm_manual_list': "Lista Manual",
         'ncm_export_label': "NCMs de Exportação (separados por vírgula):",
         'ncm_import_label': "NCMs de Importação (separados por vírgula):",
         'forecast_horizon_label': "Horizonte de Previsão (meses):",
@@ -98,26 +109,32 @@ LANGUAGES = {
         'pareto_radio': "Análise de Pareto",
         'all_countries_radio': "Todos os Países",
         'pareto_percent_label': "Percentual de Pareto (%):",
-        'pareto_desc': "O Princípio de Pareto (regra 80/20) foca a análise nos 'poucos vitais' — neste caso, os países que representam a maior parte do valor comercial.",
+        'pareto_desc': "O Princípio de Pareto (regra 80/20) foca a análise nos 'poucos vitais' — os itens que representam a maior parte do valor total.",
         'execution_label': "3. Execução e Log",
         'start_button': "Iniciar Análise",
         'processing_button': "Processando...",
         'status_awaiting': "Aguardando início...",
         'error_title': "Erro",
         'error_all_folders': "Por favor, selecione todas as pastas na Etapa 1.",
-        'error_no_ncms': "Os campos de NCMs de importação e exportação não podem estar vazios.",
+        'error_no_ncms': "Ao usar 'Lista Manual', os campos de NCM não podem estar vazios.",
         'warning_title': "Aviso de Desempenho",
         'warning_all_countries': "A análise de 'Todos os Países' pode ser extremamente demorada e consumir muita memória.\n\nDeseja continuar?",
+        'results_window_title': "Resultados da Validação dos Modelos",
+        'results_export_button': "Exportar para CSV",
+        'col_flow': "Fluxo", 'col_group': "Grupo", 'col_key': "Chave", 'col_var': "Variável", 'col_r2': "R²",
+        'col_rmse': "RMSE",
         'step1_status': "--- ETAPA 1: Consolidando arquivos de dados...",
         'step1_log': "O QUE: Lendo todos os arquivos CSV para criar um conjunto de dados unificado.\nPOR QUÊ: Precisamos de todo o histórico de dados em um só lugar para uma análise completa.",
         'consolidating_exports': "Consolidando arquivos de EXPORTAÇÃO...",
         'consolidating_imports': "Consolidando arquivos de IMPORTAÇÃO...",
         'reading_file': "Lendo arquivo",
-        'step1_5_status': "--- ETAPA 1.5: Selecionando Países ({mode})...",
-        'step1_5_log_pareto': "O QUE: Aplicando o Princípio de Pareto para encontrar os países que representam {percent}% do valor total negociado.\nPOR QUÊ: Focar a análise nos parceiros mais relevantes, otimizando o tempo de processamento.",
+        'step1_5_status': "--- ETAPA 1.5: Selecionando NCMs e Países...",
+        'step1_5_log_pareto': "O QUE: Aplicando o Princípio de Pareto para encontrar os itens que representam {percent}% do valor total negociado.\nPOR QUÊ: Focar a análise nos itens mais relevantes, otimizando o tempo de processamento.",
+        'step1_5_log_manual': "O QUE: Utilizando a lista de NCMs fornecida pelo usuário.",
         'step1_5_log_all': "O QUE: Selecionando todos os países únicos presentes nos dados filtrados.\nPOR QUÊ: Para uma análise exaustiva, sem exclusões, abrangendo todas as relações comerciais.",
-        'export_pareto_selected': "Exportação (Pareto {percent}%): {count} países selecionados.",
-        'import_pareto_selected': "Importação (Pareto {percent}%): {count} países selecionados.",
+        'ncm_pareto_selected': "NCMs de {flow} (Pareto {percent}%): {count} NCMs selecionados.",
+        'export_pareto_selected': "Países de Exportação (Pareto {percent}%): {count} países selecionados.",
+        'import_pareto_selected': "Países de Importação (Pareto {percent}%): {count} países selecionados.",
         'export_all_selected': "Exportação: {count} países selecionados.",
         'import_all_selected': "Importação: {count} países selecionados.",
         'step2_3_status': "--- ETAPA 2 & 3: Filtrando dados e preparando séries temporais...",
@@ -125,8 +142,8 @@ LANGUAGES = {
         'converting_ts': "Convertendo para séries temporais: {name} ({count} itens)...",
         'processed_items': "Processado {processed}/{total}...",
         'ts_completed': "Concluído. {count} séries válidas criadas.",
-        'step4_status': "--- ETAPA 4: Ajustando modelos SARIMA...",
-        'step4_log': "O QUE: Buscando os melhores parâmetros e ajustando um modelo SARIMA para cada série temporal.\nPOR QUÊ: Criar a 'inteligência' matemática que capturará tendências e sazonalidades para fazer as previsões.",
+        'step4_status': "--- ETAPA 4: Ajustando e Validando modelos SARIMA...",
+        'step4_log': "O QUE: Ajustando um modelo SARIMA para cada série temporal e calculando suas métricas R² e RMSE.\nPOR QUÊ: Para criar o modelo de previsão e avaliar sua acurácia nos dados de treino.",
         'fitting_models': "Ajustando modelos para: {name} ({count} séries)",
         'step5_status': "--- ETAPA 5: Calculando previsões...",
         'step5_log': "O QUE: Usando os modelos ajustados para prever os valores futuros.\nPOR QUÊ: Gerar as previsões futuras, o principal resultado da análise para o planejamento estratégico.",
@@ -141,8 +158,8 @@ LANGUAGES = {
         'critical_error_status': "--- ERRO CRÍTICO DURANTE A EXECUÇÃO ---",
         'unexpected_error': "Ocorreu um erro inesperado:"
     },
-    'es': {
-        'window_title': "Analizador de Datos de Comercio Exterior (Refactorizado)",
+    'es': {  # TRADUÇÃO PARA ESPANHOL
+        'window_title': "Analizador de Datos de Comercio Exterior",
         'language_label': "Idioma:",
         'data_source_label': "Descargar datos de Comex Stat",
         'folder_config_label': "1. Configuración de Carpetas",
@@ -151,6 +168,8 @@ LANGUAGES = {
         'output_folder_label': "Carpeta de Salida:",
         'browse_button': "Buscar...",
         'analysis_params_label': "2. Parámetros del Análisis",
+        'ncm_select_method': "Método de Selección de NCM:",
+        'ncm_manual_list': "Lista Manual",
         'ncm_export_label': "NCMs de Exportación (separados por coma):",
         'ncm_import_label': "NCMs de Importación (separados por coma):",
         'forecast_horizon_label': "Horizonte de Pronóstico (meses):",
@@ -158,26 +177,32 @@ LANGUAGES = {
         'pareto_radio': "Análisis de Pareto",
         'all_countries_radio': "Todos los Países",
         'pareto_percent_label': "Porcentaje de Pareto (%):",
-        'pareto_desc': "El Principio de Pareto (regla 80/20) enfoca el análisis en los 'pocos vitales', en este caso, los países que constituyen la mayor parte del valor comercial.",
+        'pareto_desc': "El Principio de Pareto (regla 80/20) enfoca el análisis en los 'pocos vitales', los ítems que constituyen la mayor parte del valor total.",
         'execution_label': "3. Ejecución y Registro",
         'start_button': "Iniciar Análisis",
         'processing_button': "Procesando...",
         'status_awaiting': "Esperando inicio...",
         'error_title': "Error",
         'error_all_folders': "Por favor, seleccione todas las carpetas en el Paso 1.",
-        'error_no_ncms': "Los campos de NCM de importación y exportación no pueden estar vacíos.",
+        'error_no_ncms': "Al usar 'Lista Manual', los campos de NCM no pueden estar vacíos.",
         'warning_title': "Advertencia de Rendimiento",
-        'warning_all_countries': "Analizar 'Todos los Países' puede consumir mucho tiempo y memoria, dependiendo del tamaño de los datos.\n\n¿Desea continuar?",
+        'warning_all_countries': "Analizar 'Todos los Países' puede consumir mucho tiempo y memoria.\n\n¿Desea continuar?",
+        'results_window_title': "Resultados de Validación del Modelo",
+        'results_export_button': "Exportar a CSV",
+        'col_flow': "Flujo", 'col_group': "Grupo", 'col_key': "Clave", 'col_var': "Variable", 'col_r2': "R²",
+        'col_rmse': "RMSE",
         'step1_status': "--- PASO 1: Consolidando archivos de datos...",
         'step1_log': "QUÉ: Leyendo todos los archivos CSV para crear un conjunto de datos unificado.\nPOR QUÉ: Necesitamos todo el historial de datos en un solo lugar para un análisis completo.",
         'consolidating_exports': "Consolidando archivos de EXPORTACIÓN...",
         'consolidating_imports': "Consolidando archivos de IMPORTACIÓN...",
         'reading_file': "Leyendo archivo",
-        'step1_5_status': "--- PASO 1.5: Seleccionando Países ({mode})...",
-        'step1_5_log_pareto': "QUÉ: Aplicando el Principio de Pareto para encontrar los países que representan el {percent}% del valor total negociado.\nPOR QUÉ: Para enfocar el análisis en los socios más relevantes, optimizando el tiempo de procesamiento.",
+        'step1_5_status': "--- PASO 1.5: Seleccionando NCMs y Países...",
+        'step1_5_log_pareto': "QUÉ: Aplicando el Principio de Pareto para encontrar los ítems que representan el {percent}% del valor total negociado.\nPOR QUÉ: Para enfocar el análisis en los ítems más relevantes, optimizando el tiempo de procesamiento.",
+        'step1_5_log_manual': "QUÉ: Usando la lista de NCMs proporcionada por el usuario.",
         'step1_5_log_all': "QUÉ: Seleccionando todos los países únicos presentes en los datos filtrados.\nPOR QUÉ: Para un análisis exhaustivo, sin exclusiones, que abarque todas las relaciones comerciales.",
-        'export_pareto_selected': "Exportación (Pareto {percent}%): {count} países seleccionados.",
-        'import_pareto_selected': "Importación (Pareto {percent}%): {count} países seleccionados.",
+        'ncm_pareto_selected': "NCMs de {flow} (Pareto {percent}%): {count} NCMs seleccionados.",
+        'export_pareto_selected': "Países de Exportación (Pareto {percent}%): {count} países seleccionados.",
+        'import_pareto_selected': "Países de Importación (Pareto {percent}%): {count} países seleccionados.",
         'export_all_selected': "Exportación: {count} países seleccionados.",
         'import_all_selected': "Importación: {count} países seleccionados.",
         'step2_3_status': "--- PASO 2 & 3: Filtrando datos y preparando series temporales...",
@@ -185,8 +210,8 @@ LANGUAGES = {
         'converting_ts': "Convirtiendo a series temporales: {name} ({count} ítems)...",
         'processed_items': "Procesado {processed}/{total}...",
         'ts_completed': "Completado. {count} series válidas creadas.",
-        'step4_status': "--- PASO 4: Ajustando modelos SARIMA...",
-        'step4_log': "QUÉ: Buscando los mejores parámetros y ajustando un modelo SARIMA para cada serie temporal.\nPOR QUÉ: Para crear la 'inteligencia' matemática que capturará tendencias y estacionalidades para hacer los pronósticos.",
+        'step4_status': "--- PASO 4: Ajustando y Validando modelos SARIMA...",
+        'step4_log': "QUÉ: Ajustando un modelo SARIMA para cada serie temporal y calculando sus métricas R² y RMSE.\nPOR QUÉ: Para crear el modelo de pronóstico y evaluar su precisión con los datos de entrenamiento.",
         'fitting_models': "Ajustando modelos para: {name} ({count} series)",
         'step5_status': "--- PASO 5: Calculando pronósticos...",
         'step5_log': "QUÉ: Usando los modelos ajustados para predecir los valores futuros.\nPOR QUÉ: Para generar los pronósticos futuros, el principal resultado del análisis para la planificación estratégica.",
@@ -210,6 +235,8 @@ class AnalysisConfig:
     export_path: str
     import_path: str
     output_path: str
+    ncm_mode: str
+    ncm_pareto_percent: float
     ncm_export: List[str]
     ncm_import: List[str]
     country_mode: str
@@ -218,22 +245,27 @@ class AnalysisConfig:
     forecast_steps: int
 
 
+@dataclass
+class ModelResult:
+    """A dataclass to hold a fitted model and its validation metrics."""
+    model: Any
+    r2_score: float
+    rmse: float
+
+
 # --- ABSTRACT INTERFACES (ISP / DIP) ---
 
 class Logger(ABC):
     """An abstract interface for logging, decoupling the backend from the UI."""
 
     @abstractmethod
-    def set_status(self, message: str):
-        pass
+    def set_status(self, message: str): pass
 
     @abstractmethod
-    def log(self, message: str):
-        pass
+    def log(self, message: str): pass
 
     @abstractmethod
-    def get_text(self, key: str, **kwargs) -> str:
-        pass
+    def get_text(self, key: str, **kwargs) -> str: pass
 
 
 # --- CORE BUSINESS LOGIC CLASSES (SRP) ---
@@ -248,7 +280,6 @@ class DataManager:
                               'CO_VIA': str, 'KG_LIQUIDO': float, 'VL_FOB': float}
 
     def load(self) -> Tuple[pd.DataFrame, pd.DataFrame]:
-        """Loads and consolidates both export and import data."""
         export_df = self._consolidate('export')
         import_df = self._consolidate('import')
         return export_df, import_df
@@ -270,14 +301,16 @@ class DataManager:
 class DataFilter:
     """Handles all data filtering and selection logic."""
 
+    def select_by_pareto(self, df: pd.DataFrame, group_by_col: str, value_col: str, percentage: float) -> List[str]:
+        pareto_value = percentage / 100.0
+        value_per_item = df.groupby(group_by_col)[value_col].sum().sort_values(ascending=False)
+        pareto_cumsum = value_per_item.cumsum() / value_per_item.sum()
+        return pareto_cumsum[pareto_cumsum <= pareto_value].index.tolist()
+
     def select_countries(self, df: pd.DataFrame, mode: str, pareto_percent: float) -> List[str]:
         if mode == 'All':
             return df['CO_PAIS'].unique().tolist()
-
-        pareto_value = pareto_percent / 100.0
-        fob_per_country = df.groupby('CO_PAIS')['VL_FOB'].sum().sort_values(ascending=False)
-        pareto_cumsum = fob_per_country.cumsum() / fob_per_country.sum()
-        return pareto_cumsum[pareto_cumsum <= pareto_value].index.tolist()
+        return self.select_by_pareto(df, 'CO_PAIS', 'VL_FOB', pareto_percent)
 
     def filter_final_dataset(self, df: pd.DataFrame, ncms: List[str], countries: List[str]) -> pd.DataFrame:
         return df[(df['CO_NCM'].isin(ncms)) & (df['CO_PAIS'].isin(countries)) & (df['CO_VIA'] == '01')]
@@ -286,25 +319,16 @@ class DataFilter:
 class TimeSeriesProcessor:
     """Handles transformation of tabular data into time series."""
 
-    def create_all_series(self, df: pd.DataFrame, ncm_list: List[str]) -> Dict[str, Dict]:
-        ncm_uf_dict = self._group_by(df, ncm_list, ['CO_NCM', 'SG_UF_NCM'])
-        ncm_uf_country_dict = self._group_by(df, ncm_list, ['CO_NCM', 'SG_UF_NCM', 'CO_PAIS'])
-
+    def create_all_series(self, df: pd.DataFrame) -> Dict[str, Dict]:
+        ncm_uf_dict = self._group_by(df, ['CO_NCM', 'SG_UF_NCM'])
+        ncm_uf_country_dict = self._group_by(df, ['CO_NCM', 'SG_UF_NCM', 'CO_PAIS'])
         ts_ncm_uf = {key: self._to_monthly_series(data) for key, data in ncm_uf_dict.items() if not data.empty}
         ts_ncm_uf_country = {key: self._to_monthly_series(data) for key, data in ncm_uf_country_dict.items() if
                              not data.empty}
-
         return {"NCM/UF": ts_ncm_uf, "NCM/UF/Country": ts_ncm_uf_country}
 
-    def _group_by(self, df: pd.DataFrame, ncms: List[str], keys: List[str]) -> Dict[Tuple, pd.DataFrame]:
-        grouped_data = {}
-        unique_combinations = df[keys].drop_duplicates().to_records(index=False)
-        for combo in unique_combinations:
-            if combo[0] not in ncms: continue
-
-            query = ' & '.join([f'`{col}` == "{val}"' for col, val in zip(keys, combo)])
-            grouped_data[tuple(combo)] = df.query(query)
-        return grouped_data
+    def _group_by(self, df: pd.DataFrame, keys: List[str]) -> Dict[Tuple, pd.DataFrame]:
+        return {group: data for group, data in df.groupby(keys)}
 
     def _to_monthly_series(self, df: pd.DataFrame) -> Optional[pd.DataFrame]:
         if df is None or df.empty: return None
@@ -317,45 +341,52 @@ class TimeSeriesProcessor:
 
 
 class SarimaModelTrainer:
-    """Handles fitting of SARIMA models."""
+    """Handles fitting of SARIMA models and calculating validation metrics."""
 
-    def fit_models_in_parallel(self, ts_dict: Dict[Tuple, pd.DataFrame]) -> Dict[Tuple, Any]:
+    def fit_models_in_parallel(self, ts_dict: Dict[Tuple, pd.DataFrame]) -> Dict[Tuple, ModelResult]:
         results = Parallel(n_jobs=-1)(delayed(self._fit_one)(key, ts) for key, ts in ts_dict.items())
         models = {}
-        for key, fob_model, kg_model in results:
-            if fob_model: models[(key, "fob")] = fob_model
-            if kg_model: models[(key, "kg")] = kg_model
+        for key, fob_result, kg_result in results:
+            if fob_result: models[(key, "fob")] = fob_result
+            if kg_result: models[(key, "kg")] = kg_result
         return models
 
     def _fit_one(self, key: Tuple, df: pd.DataFrame) -> Tuple:
         if df is None or df.empty or len(df) < 24: return key, None, None
         try:
             monthly_data = df.resample('M').sum()
-            fob_model, kg_model = None, None
+            fob_result, kg_result = None, None
             if monthly_data['VL_FOB'].nunique() > 1:
-                fob_model = self._find_and_fit(monthly_data['VL_FOB'])
+                fob_result = self._find_fit_and_validate(monthly_data['VL_FOB'])
             if monthly_data['KG_LIQUIDO'].nunique() > 1:
-                kg_model = self._find_and_fit(monthly_data['KG_LIQUIDO'])
-            return key, fob_model, kg_model
+                kg_result = self._find_fit_and_validate(monthly_data['KG_LIQUIDO'])
+            return key, fob_result, kg_result
         except Exception:
             return key, None, None
 
-    def _find_and_fit(self, series: pd.Series) -> Any:
+    def _find_fit_and_validate(self, series: pd.Series) -> Optional[ModelResult]:
         auto_model = pm.auto_arima(series, m=12, seasonal=True, suppress_warnings=True, error_action='ignore',
                                    stepwise=True, trace=False)
         model = SARIMAX(series, order=auto_model.order, seasonal_order=auto_model.seasonal_order,
                         enforce_stationarity=False, enforce_invertibility=False)
-        return model.fit(disp=False)
+        fitted_model = model.fit(disp=False)
+
+        predictions = fitted_model.predict(start=series.index[0], end=series.index[-1])
+        r2 = r2_score(series, predictions)
+        rmse = mean_squared_error(series, predictions, squared=False)
+
+        return ModelResult(model=fitted_model, r2_score=r2, rmse=rmse)
 
 
 class Forecaster:
     """Handles generation of forecasts from fitted models."""
 
-    def generate_forecasts(self, models: Dict[Tuple, Any], steps: int, group_name: str) -> Dict[str, np.ndarray]:
+    def generate_forecasts(self, models: Dict[Tuple, ModelResult], steps: int, group_name: str) -> Dict[
+        str, np.ndarray]:
         forecasts = {}
-        for (key_tuple, var_type), model in models.items():
+        for (key_tuple, var_type), result in models.items():
             try:
-                forecast_values = model.get_forecast(steps=steps).predicted_mean.values
+                forecast_values = result.model.get_forecast(steps=steps).predicted_mean.values
                 key_str = '_'.join(map(str, key_tuple))
                 var_name = "VL_FOB" if var_type == "fob" else "KG_LIQUIDO"
                 forecast_key = f"FCT_{var_name}_{group_name}_{key_str}"
@@ -372,7 +403,7 @@ class ResultsExporter:
         self._base_path = output_path
         self._path_map = {}
 
-    def export(self, forecasts: Dict[str, np.ndarray], flow: str):
+    def export_forecasts(self, forecasts: Dict[str, np.ndarray], flow: str):
         self._setup_directories(flow)
         total_files = len(forecasts)
         saved_count = 0
@@ -381,7 +412,6 @@ class ResultsExporter:
             folder_key = f"{flow.upper()}_COUNTRY" if is_country_specific else f"{flow.upper()}_NCM_UF"
             folder_path = self._path_map.get(folder_key)
             if not folder_path: continue
-
             file_path = os.path.join(folder_path, f'{key}_{flow.upper()}.csv')
             np.savetxt(file_path, data, delimiter=',', fmt='%.6f')
             saved_count += 1
@@ -393,6 +423,12 @@ class ResultsExporter:
         self._path_map[f"{flow_upper}_COUNTRY"] = os.path.join(self._base_path, f"{flow}_ncm_uf_country")
         for path in self._path_map.values():
             os.makedirs(path, exist_ok=True)
+
+    def export_metrics_summary(self, metrics: List[Dict]):
+        if not metrics: return
+        df = pd.DataFrame(metrics)
+        filepath = os.path.join(self._base_path, "model_validation_summary.csv")
+        df.to_csv(filepath, index=False, sep=';', decimal=',')
 
 
 # --- ORCHESTRATION CLASS ---
@@ -409,6 +445,7 @@ class AnalysisPipeline:
         self.model_trainer = SarimaModelTrainer()
         self.forecaster = Forecaster()
         self.exporter = ResultsExporter(config.output_path)
+        self.metrics_summary = []
 
     def run(self):
         try:
@@ -420,40 +457,58 @@ class AnalysisPipeline:
 
             saved, forecasts_count = self._process_flow("export", export_df, self.config.ncm_export)
             total_saved += saved
-            total_forecasts += forecasts_count
 
             saved, forecasts_count = self._process_flow("import", import_df, self.config.ncm_import)
             total_saved += saved
-            total_forecasts += forecasts_count
 
+            self.exporter.export_metrics_summary(self.metrics_summary)
             self.logger.set_status(self.logger.get_text('success_status'))
             self.logger.log(f"\n{self.logger.get_text('export_finished', count=total_saved)}\n")
         except Exception as e:
             self.logger.set_status(self.logger.get_text('critical_error_status'))
             self.logger.log(f"\n{self.logger.get_text('unexpected_error')}\n{e}\n\n{traceback.format_exc()}")
 
-    def _process_flow(self, flow_type: str, df: pd.DataFrame, ncm_list: List[str]) -> Tuple[int, int]:
+    def _process_flow(self, flow_type: str, df: pd.DataFrame, ncm_list_manual: List[str]) -> Tuple[int, int]:
         self.logger.set_status(self.logger.get_text('step1_5_status', mode=self.config.country_mode))
+
+        if self.config.ncm_mode == "Pareto":
+            ncm_list = self.filterer.select_by_pareto(df, 'CO_NCM', 'VL_FOB', self.config.ncm_pareto_percent)
+            self.logger.log(
+                self.logger.get_text('ncm_pareto_selected', flow=flow_type, percent=self.config.ncm_pareto_percent,
+                                     count=len(ncm_list)) + "\n")
+        else:
+            ncm_list = ncm_list_manual
+
         selected_countries = self.filterer.select_countries(df, self.config.country_mode, self.config.pareto_percent)
         final_df = self.filterer.filter_final_dataset(df, ncm_list, selected_countries)
 
         self.logger.set_status(self.logger.get_text('step2_3_status'))
-        ts_groups = self.ts_processor.create_all_series(final_df, ncm_list)
+        ts_groups = self.ts_processor.create_all_series(final_df)
 
         all_forecasts = {}
         for group_name, ts_data in ts_groups.items():
             if not ts_data: continue
 
             self.logger.set_status(self.logger.get_text('step4_status'))
-            models = self.model_trainer.fit_models_in_parallel(ts_data)
+            models_with_metrics = self.model_trainer.fit_models_in_parallel(ts_data)
+
+            for (key_tuple, var_type), result in models_with_metrics.items():
+                self.metrics_summary.append({
+                    "flow": flow_type,
+                    "group": group_name,
+                    "key": '_'.join(map(str, key_tuple)),
+                    "variable": var_type,
+                    "r2_score": result.r2_score,
+                    "rmse": result.rmse
+                })
 
             self.logger.set_status(self.logger.get_text('step5_status'))
-            forecasts = self.forecaster.generate_forecasts(models, self.config.forecast_steps,
+            forecasts = self.forecaster.generate_forecasts(models_with_metrics, self.config.forecast_steps,
                                                            group_name.replace("/", "_"))
             all_forecasts.update(forecasts)
 
         self.logger.set_status(self.logger.get_text('step6_status'))
-        saved, total = self.exporter.export(all_forecasts, flow_type)
+        saved, total = self.exporter.export_forecasts(all_forecasts, flow_type)
         return saved, total
 
 
@@ -466,14 +521,11 @@ class GuiLogger(Logger):
         self._app = app_instance
         self._lang = app_instance.lang_var.get()
 
-    def set_status(self, message: str):
-        self._app.update_status_label(message)
+    def set_status(self, message: str): self._app.update_status_label(message)
 
-    def log(self, message: str):
-        self._app.log_message(message)
+    def log(self, message: str): self._app.log_message(message)
 
-    def get_text(self, key: str, **kwargs) -> str:
-        return LANGUAGES[self._lang].get(key, f"<{key}>").format(**kwargs)
+    def get_text(self, key: str, **kwargs) -> str: return LANGUAGES[self._lang].get(key, f"<{key}>").format(**kwargs)
 
 
 class App:
@@ -481,14 +533,13 @@ class App:
 
     def __init__(self, root: tk.Tk):
         self.root = root
-        self.root.geometry("900x750")
+        self.root.geometry("900x800")
         self._create_widgets()
         self.change_language()
 
     def _create_widgets(self):
         main_frame = tk.Frame(self.root, padx=10, pady=10)
         main_frame.pack(fill=tk.BOTH, expand=True)
-
         self._create_top_bar(main_frame)
         self._create_path_frame(main_frame)
         self._create_params_frame(main_frame)
@@ -501,7 +552,7 @@ class App:
         lang_frame.pack(side=tk.LEFT)
         self.lang_label = tk.Label(lang_frame)
         self.lang_label.pack(side=tk.LEFT, padx=(0, 5))
-        self.lang_var = tk.StringVar(value="en")
+        self.lang_var = tk.StringVar(value="pt")
         tk.Radiobutton(lang_frame, text="English", variable=self.lang_var, value="en",
                        command=self.change_language).pack(side=tk.LEFT)
         tk.Radiobutton(lang_frame, text="Português", variable=self.lang_var, value="pt",
@@ -542,44 +593,61 @@ class App:
         self.params_frame.pack(fill=tk.X, expand=False, pady=5)
         self.params_frame.columnconfigure(1, weight=1)
 
-        self.ncm_export_label = tk.Label(self.params_frame)
-        self.ncm_export_label.grid(row=0, column=0, sticky="w", pady=2)
-        self.ncm_export_var = tk.StringVar(value="12019000, 26011100, 10059010, 17011400, 2023000")
-        tk.Entry(self.params_frame, textvariable=self.ncm_export_var).grid(row=0, column=1, columnspan=2, sticky="we",
-                                                                           padx=5)
+        self.ncm_select_label = tk.Label(self.params_frame)
+        self.ncm_select_label.grid(row=0, column=0, sticky="w", pady=2)
+        self.ncm_mode = tk.StringVar(value="Manual List")
+        self.ncm_manual_radio = tk.Radiobutton(self.params_frame, variable=self.ncm_mode, value="Manual List",
+                                               command=self._toggle_ncm_options)
+        self.ncm_manual_radio.grid(row=1, column=0, sticky="w")
+        self.ncm_pareto_radio = tk.Radiobutton(self.params_frame, variable=self.ncm_mode, value="Pareto",
+                                               command=self._toggle_ncm_options)
+        self.ncm_pareto_radio.grid(row=2, column=0, sticky="w")
 
-        self.ncm_import_label = tk.Label(self.params_frame)
-        self.ncm_import_label.grid(row=1, column=0, sticky="w", pady=2)
+        self.ncm_manual_frame = tk.Frame(self.params_frame)
+        self.ncm_manual_frame.grid(row=1, column=1, sticky="we")
+        self.ncm_manual_frame.columnconfigure(1, weight=1)
+        self.ncm_export_label = tk.Label(self.ncm_manual_frame)
+        self.ncm_export_label.grid(row=0, column=0, sticky="w")
+        self.ncm_export_var = tk.StringVar(value="12019000, 26011100, 10059010, 17011400, 2023000")
+        tk.Entry(self.ncm_manual_frame, textvariable=self.ncm_export_var).grid(row=0, column=1, sticky="we")
+        self.ncm_import_label = tk.Label(self.ncm_manual_frame)
+        self.ncm_import_label.grid(row=1, column=0, sticky="w")
         self.ncm_import_var = tk.StringVar(value="31054000, 27101922, 27090010")
-        tk.Entry(self.params_frame, textvariable=self.ncm_import_var).grid(row=1, column=1, columnspan=2, sticky="we",
-                                                                           padx=5)
+        tk.Entry(self.ncm_manual_frame, textvariable=self.ncm_import_var).grid(row=1, column=1, sticky="we")
+
+        self.ncm_pareto_frame = tk.Frame(self.params_frame)
+        self.ncm_pareto_frame.grid(row=2, column=1, sticky="we")
+        self.ncm_pareto_label = tk.Label(self.ncm_pareto_frame)
+        self.ncm_pareto_label.pack(side=tk.LEFT)
+        self.ncm_pareto_var = tk.DoubleVar(value=80.0)
+        tk.Entry(self.ncm_pareto_frame, textvariable=self.ncm_pareto_var, width=5).pack(side=tk.LEFT, padx=5)
 
         self.forecast_horizon_label = tk.Label(self.params_frame)
-        self.forecast_horizon_label.grid(row=2, column=0, sticky="w", pady=(10, 2))
+        self.forecast_horizon_label.grid(row=3, column=0, sticky="w", pady=(10, 2))
         self.forecast_steps_var = tk.IntVar(value=24)
         horizon_frame = tk.Frame(self.params_frame)
-        horizon_frame.grid(row=2, column=1, columnspan=2, sticky="w", padx=5)
+        horizon_frame.grid(row=3, column=1, columnspan=2, sticky="w", padx=5)
         for months in [12, 24, 36, 48, 60, 120]:
             tk.Radiobutton(horizon_frame, text=str(months), variable=self.forecast_steps_var, value=months).pack(
                 side=tk.LEFT)
 
         self.country_select_label = tk.Label(self.params_frame)
-        self.country_select_label.grid(row=3, column=0, sticky="w", pady=(10, 2))
+        self.country_select_label.grid(row=4, column=0, sticky="w", pady=(10, 2))
         self.country_mode = tk.StringVar(value="Pareto")
-        self.pareto_radio = tk.Radiobutton(self.params_frame, variable=self.country_mode, value="Pareto",
-                                           command=self.toggle_pareto_options)
-        self.pareto_radio.grid(row=4, column=0, sticky="w")
-        self.all_countries_radio = tk.Radiobutton(self.params_frame, variable=self.country_mode, value="All",
-                                                  command=self.toggle_pareto_options)
-        self.all_countries_radio.grid(row=5, column=0, sticky="w")
+        self.country_pareto_radio = tk.Radiobutton(self.params_frame, variable=self.country_mode, value="Pareto",
+                                                   command=self._toggle_country_options)
+        self.country_pareto_radio.grid(row=5, column=0, sticky="w")
+        self.country_all_radio = tk.Radiobutton(self.params_frame, variable=self.country_mode, value="All",
+                                                command=self._toggle_country_options)
+        self.country_all_radio.grid(row=6, column=0, sticky="w")
 
-        self.pareto_frame = tk.Frame(self.params_frame)
-        self.pareto_frame.grid(row=4, column=1, rowspan=2, columnspan=2, sticky="we", padx=5)
-        self.pareto_percent_label = tk.Label(self.pareto_frame)
-        self.pareto_percent_label.pack(side=tk.LEFT)
-        self.pareto_percent_var = tk.DoubleVar(value=80.0)
-        tk.Entry(self.pareto_frame, textvariable=self.pareto_percent_var, width=5).pack(side=tk.LEFT, padx=5)
-        self.pareto_desc_label = tk.Label(self.pareto_frame, wraplength=350, justify=tk.LEFT, fg="gray")
+        self.country_pareto_frame = tk.Frame(self.params_frame)
+        self.country_pareto_frame.grid(row=5, column=1, rowspan=2, columnspan=2, sticky="we", padx=5)
+        self.country_pareto_label = tk.Label(self.country_pareto_frame)
+        self.country_pareto_label.pack(side=tk.LEFT)
+        self.country_pareto_var = tk.DoubleVar(value=80.0)
+        tk.Entry(self.country_pareto_frame, textvariable=self.country_pareto_var, width=5).pack(side=tk.LEFT, padx=5)
+        self.pareto_desc_label = tk.Label(self.country_pareto_frame, wraplength=350, justify=tk.LEFT, fg="gray")
         self.pareto_desc_label.pack(side=tk.LEFT, padx=10)
 
     def _create_control_frame(self, parent):
@@ -608,18 +676,23 @@ class App:
         self.import_browse_btn.config(text=LANGUAGES[lang]['browse_button'])
         self.output_browse_btn.config(text=LANGUAGES[lang]['browse_button'])
         self.params_frame.config(text=LANGUAGES[lang]['analysis_params_label'])
+        self.ncm_select_label.config(text=LANGUAGES[lang]['ncm_select_method'])
+        self.ncm_manual_radio.config(text=LANGUAGES[lang]['ncm_manual_list'])
+        self.ncm_pareto_radio.config(text=LANGUAGES[lang]['pareto_radio'])
         self.ncm_export_label.config(text=LANGUAGES[lang]['ncm_export_label'])
         self.ncm_import_label.config(text=LANGUAGES[lang]['ncm_import_label'])
+        self.ncm_pareto_label.config(text=LANGUAGES[lang]['pareto_percent_label'])
         self.forecast_horizon_label.config(text=LANGUAGES[lang]['forecast_horizon_label'])
         self.country_select_label.config(text=LANGUAGES[lang]['country_select_label'])
-        self.pareto_radio.config(text=LANGUAGES[lang]['pareto_radio'])
-        self.all_countries_radio.config(text=LANGUAGES[lang]['all_countries_radio'])
-        self.pareto_percent_label.config(text=LANGUAGES[lang]['pareto_percent_label'])
+        self.country_pareto_radio.config(text=LANGUAGES[lang]['pareto_radio'])
+        self.country_all_radio.config(text=LANGUAGES[lang]['all_countries_radio'])
+        self.country_pareto_label.config(text=LANGUAGES[lang]['pareto_percent_label'])
         self.pareto_desc_label.config(text=LANGUAGES[lang]['pareto_desc'])
         self.control_frame.config(text=LANGUAGES[lang]['execution_label'])
         self.start_button.config(text=LANGUAGES[lang]['start_button'])
         self.status_label.config(text=LANGUAGES[lang]['status_awaiting'])
-        self.toggle_pareto_options()
+        self._toggle_ncm_options()
+        self._toggle_country_options()
 
     def start_analysis_thread(self):
         lang = self.lang_var.get()
@@ -627,14 +700,22 @@ class App:
             messagebox.showerror(LANGUAGES[lang]['error_title'], LANGUAGES[lang]['error_all_folders'])
             return
 
+        ncm_export_list = [ncm.strip() for ncm in self.ncm_export_var.get().split(',') if ncm.strip()]
+        ncm_import_list = [ncm.strip() for ncm in self.ncm_import_var.get().split(',') if ncm.strip()]
+        if self.ncm_mode.get() == "Manual List" and not (ncm_export_list and ncm_import_list):
+            messagebox.showerror(LANGUAGES[lang]['error_title'], LANGUAGES[lang]['error_no_ncms'])
+            return
+
         config = AnalysisConfig(
             export_path=self.export_path.get(),
             import_path=self.import_path.get(),
             output_path=self.output_path.get(),
-            ncm_export=[ncm.strip() for ncm in self.ncm_export_var.get().split(',') if ncm.strip()],
-            ncm_import=[ncm.strip() for ncm in self.ncm_import_var.get().split(',') if ncm.strip()],
+            ncm_mode=self.ncm_mode.get(),
+            ncm_pareto_percent=self.ncm_pareto_var.get(),
+            ncm_export=ncm_export_list,
+            ncm_import=ncm_import_list,
             country_mode=self.country_mode.get(),
-            pareto_percent=self.pareto_percent_var.get(),
+            pareto_percent=self.country_pareto_var.get(),
             lang_code=lang,
             forecast_steps=self.forecast_steps_var.get()
         )
@@ -644,10 +725,10 @@ class App:
                 return
 
         logger = GuiLogger(self)
-        pipeline = AnalysisPipeline(config, logger)
+        self.pipeline = AnalysisPipeline(config, logger)
 
         self.start_button.config(state="disabled", text=LANGUAGES[lang]['processing_button'])
-        thread = threading.Thread(target=pipeline.run, daemon=True)
+        thread = threading.Thread(target=self.pipeline.run, daemon=True)
         thread.start()
         self._check_thread(thread)
 
@@ -657,16 +738,70 @@ class App:
         else:
             lang = self.lang_var.get()
             self.start_button.config(state="normal", text=LANGUAGES[lang]['start_button'])
+            if hasattr(self.pipeline, 'metrics_summary') and self.pipeline.metrics_summary:
+                self._show_results_window(self.pipeline.metrics_summary)
+
+    def _show_results_window(self, metrics_data: List[Dict]):
+        lang = self.lang_var.get()
+
+        results_win = tk.Toplevel(self.root)
+        results_win.title(LANGUAGES[lang]['results_window_title'])
+        results_win.geometry("800x600")
+
+        frame = ttk.Frame(results_win, padding="10")
+        frame.pack(fill=tk.BOTH, expand=True)
+
+        cols = ['col_flow', 'col_group', 'col_key', 'col_var', 'col_r2', 'col_rmse']
+        headings = [LANGUAGES[lang][c] for c in cols]
+
+        tree = ttk.Treeview(frame, columns=headings, show='headings')
+        for h in headings:
+            tree.heading(h, text=h)
+            tree.column(h, width=100)
+
+        for item in metrics_data:
+            values = (item['flow'], item['group'], item['key'], item['variable'], f"{item['r2_score']:.4f}",
+                      f"{item['rmse']:.2f}")
+            tree.insert('', tk.END, values=values)
+
+        vsb = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
+        hsb = ttk.Scrollbar(frame, orient="horizontal", command=tree.xview)
+        tree.configure(yscrollcommand=vsb.set, xscrollcommand=hsb.set)
+
+        tree.grid(row=0, column=0, sticky='nsew')
+        vsb.grid(row=0, column=1, sticky='ns')
+        hsb.grid(row=1, column=0, sticky='ew')
+
+        frame.grid_rowconfigure(0, weight=1)
+        frame.grid_columnconfigure(0, weight=1)
+
+        def export_results():
+            filepath = filedialog.asksaveasfilename(defaultextension=".csv",
+                                                    filetypes=[("CSV files", "*.csv"), ("All files", "*.*")],
+                                                    initialfile="model_validation_summary.csv")
+            if filepath:
+                pd.DataFrame(metrics_data).to_csv(filepath, index=False, sep=';', decimal=',')
+
+        export_button = ttk.Button(results_win, text=LANGUAGES[lang]['results_export_button'], command=export_results)
+        export_button.pack(pady=10)
 
     def browse_folder(self, path_var):
         folder_selected = filedialog.askdirectory()
         if folder_selected: path_var.set(folder_selected)
 
-    def toggle_pareto_options(self):
+    def _toggle_ncm_options(self):
+        if self.ncm_mode.get() == "Manual List":
+            self.ncm_manual_frame.grid()
+            self.ncm_pareto_frame.grid_remove()
+        else:  # Pareto
+            self.ncm_manual_frame.grid_remove()
+            self.ncm_pareto_frame.grid()
+
+    def _toggle_country_options(self):
         if self.country_mode.get() == "Pareto":
-            self.pareto_frame.grid(row=4, column=1, rowspan=2, columnspan=2, sticky="we", padx=5)
+            self.country_pareto_frame.grid()
         else:
-            self.pareto_frame.grid_remove()
+            self.country_pareto_frame.grid_remove()
 
     def update_status_label(self, message: str):
         self.status_label.config(text=message)
